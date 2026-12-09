@@ -26,7 +26,7 @@ export function SiteHeader() {
           : 'sticky top-0 border-b bg-background/90 text-foreground backdrop-blur',
       )}
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-4 md:flex-row md:items-center md:justify-between md:px-8">
+      <div className="mx-auto flex max-w-6xl items-center justify-between px-5 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:px-8 md:py-4">
         <Link href="/" className="flex items-baseline gap-2">
           <span className="font-serif text-2xl font-medium tracking-wide">Thalassa</span>
           <span
@@ -38,7 +38,7 @@ export function SiteHeader() {
             Concierge
           </span>
         </Link>
-        <nav aria-label="Primary" className="-mx-1 overflow-x-auto">
+        <nav aria-label="Primary" className="hidden md:block">
           <ul className="flex items-center gap-1 whitespace-nowrap text-sm">
             {NAV.map((item) => {
               const active = pathname === item.href

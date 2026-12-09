@@ -4,6 +4,7 @@ import { Cormorant_Garamond, Manrope } from 'next/font/google'
 import { Suspense } from 'react'
 import { SiteHeader } from '@/components/site-header'
 import { SiteFooter } from '@/components/site-footer'
+import { MobileTabBar } from '@/components/mobile-tab-bar'
 import './globals.css'
 
 const cormorant = Cormorant_Garamond({
@@ -34,11 +35,19 @@ export const metadata: Metadata = {
     ],
     apple: '/apple-icon.png',
   },
+  appleWebApp: {
+    capable: true,
+    title: 'Thalassa',
+    statusBarStyle: 'default',
+  },
 }
 
 export const viewport: Viewport = {
   colorScheme: 'light',
   themeColor: '#f2f1ec',
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
 }
 
 export default function RootLayout({
@@ -52,8 +61,13 @@ export default function RootLayout({
         <Suspense fallback={<div className="h-16 border-b" />}>
           <SiteHeader />
         </Suspense>
-        <div className="flex flex-1 flex-col">{children}</div>
+        <div className="flex flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+          {children}
+        </div>
         <SiteFooter />
+        <Suspense fallback={null}>
+          <MobileTabBar />
+        </Suspense>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>

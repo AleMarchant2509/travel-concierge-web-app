@@ -94,7 +94,7 @@ export function ConciergeChat({ brief }: { brief: Brief }) {
       </div>
 
       <form
-        className="flex items-end gap-2 border-t p-3 md:p-4"
+        className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] flex items-end gap-2 rounded-b-sm border-t bg-card p-3 md:static md:p-4"
         onSubmit={(e) => {
           e.preventDefault()
           send(input)
