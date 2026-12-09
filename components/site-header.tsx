@@ -1,0 +1,68 @@
+'use client'
+
+import Link from 'next/link'
+import { usePathname, useSearchParams } from 'next/navigation'
+import { cn } from '@/lib/utils'
+
+const NAV = [
+  { href: '/brief', label: 'Travel brief' },
+  { href: '/itinerary', label: 'Itinerary' },
+  { href: '/budget', label: 'Budget' },
+  { href: '/chat', label: 'Concierge' },
+]
+
+export function SiteHeader() {
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const query = searchParams.toString()
+  const isHome = pathname === '/'
+
+  return (
+    <header
+      className={cn(
+        'z-30 w-full',
+        isHome
+          ? 'absolute inset-x-0 top-0 text-primary-foreground'
+          : 'sticky top-0 border-b bg-background/90 text-foreground backdrop-blur',
+      )}
+    >
+      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-4 md:flex-row md:items-center md:justify-between md:px-8">
+        <Link href="/" className="flex items-baseline gap-2">
+          <span className="font-serif text-2xl font-medium tracking-wide">Thalassa</span>
+          <span
+            className={cn(
+              'text-[11px] uppercase tracking-[0.3em]',
+              isHome ? 'text-primary-foreground/75' : 'text-muted-foreground',
+            )}
+          >
+            Concierge
+          </span>
+        </Link>
+        <nav aria-label="Primary" className="-mx-1 overflow-x-auto">
+          <ul className="flex items-center gap-1 whitespace-nowrap text-sm">
+            {NAV.map((item) => {
+              const active = pathname === item.href
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={query ? `${item.href}?${query}` : item.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'inline-flex rounded-sm px-3 py-2 transition-colors',
+                      isHome
+                        ? 'hover:bg-primary-foreground/10'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                      active && 'bg-muted text-foreground',
+                    )}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </nav>
+      </div>
+    </header>
+  )
+}
