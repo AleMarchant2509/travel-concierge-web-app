@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     : ''
 
   const result = streamText({
-    model: 'openai/gpt-5.4-mini',
+    model: 'gpt-5.4-mini',
     system:
       'You are Thalassa, a discreet private travel concierge for Greece and Croatia only. ' +
       'Advise on islands, coastlines, yachts and ferries, hotels and villas, restaurants, wine, ' +
