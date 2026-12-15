@@ -1,4 +1,5 @@
 import { createTextStreamResponse, Output, streamText, toTextStream } from 'ai'
+import { openai } from '@ai-sdk/openai'
 import { briefSchema, describeBrief } from '@/lib/brief'
 import { itinerarySchema } from '@/lib/itinerary-schema'
 
@@ -12,7 +13,7 @@ export async function POST(req: Request) {
   const brief = parsed.data
 
   const result = streamText({
-    model: 'openai/gpt-5.4-mini',
+    model: openai('gpt-5.4-mini'),
     output: Output.object({ schema: itinerarySchema }),
     system:
       'You are a senior luxury travel designer specializing exclusively in Greece and Croatia. ' +
