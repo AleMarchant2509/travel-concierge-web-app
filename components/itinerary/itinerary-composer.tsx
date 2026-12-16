@@ -1,11 +1,18 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { experimental_useObject as useObject } from '@ai-sdk/react'
 import { BedDouble, Loader2, MessageCircle, RefreshCw, Sparkles, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { type Brief, briefToQuery } from '@/lib/brief'
 import { itinerarySchema } from '@/lib/itinerary-schema'
+import {
+  readStoredItinerary,
+  saveStoredItinerary,
+  travelPlanKey,
+  type StoredItinerary,
+} from '@/lib/travel-session'
 
 const PARTS = [
   ['morning', 'Morning'],
@@ -18,10 +25,50 @@ export function ItineraryComposer({ brief }: { brief: Brief }) {
     api: '/api/itinerary',
     schema: itinerarySchema,
   })
+  const [savedItinerary, setSavedItinerary] = useState<StoredItinerary | null>(null)
+  const [storageError, setStorageError] = useState<string | null>(null)
+  const planKey = travelPlanKey(brief)
   const query = briefToQuery(brief)
-  const days = object?.days ?? []
+  const currentObject =
+    object ?? (savedItinerary?.tripKey === planKey ? savedItinerary.itinerary : undefined)
+  const days = currentObject?.days ?? []
 
-  if (!object && !isLoading) {
+  useEffect(() => {
+    const result = readStoredItinerary()
+    if (!result.ok) {
+      setStorageError(result.error)
+      return
+    }
+    setSavedItinerary(result.value?.tripKey === planKey ? result.value : null)
+  }, [planKey])
+
+  useEffect(() => {
+    if (isLoading || !object) return
+    const parsed = itinerarySchema.safeParse(object)
+    if (!parsed.success) return
+
+    const record: StoredItinerary = {
+      id: crypto.randomUUID(),
+      tripKey: planKey,
+      brief,
+      itinerary: parsed.data,
+      savedAt: new Date().toISOString(),
+    }
+    const result = saveStoredItinerary(record)
+    if (!result.ok) {
+      setStorageError(result.error)
+      return
+    }
+    setSavedItinerary(record)
+    setStorageError(null)
+  }, [brief, isLoading, object, planKey])
+
+  const compose = () => {
+    setSavedItinerary(null)
+    submit(brief)
+  }
+
+  if (!currentObject && !isLoading) {
     return (
       <div className="flex flex-col items-start gap-6 py-16">
         <p className="max-w-xl font-serif text-2xl leading-snug text-pretty md:text-3xl">
@@ -33,7 +80,13 @@ export function ItineraryComposer({ brief }: { brief: Brief }) {
             We couldn&apos;t compose the itinerary just now. Please try again.
           </p>
         )}
-        <Button size="lg" className="h-12 rounded-sm px-6" onClick={() => submit(brief)}>
+        {storageError && (
+          <p role="alert" className="text-sm text-destructive">
+            {storageError} The itinerary can still be viewed, but may not be available after
+            navigation.
+          </p>
+        )}
+        <Button size="lg" className="h-12 rounded-sm px-6" onClick={compose}>
           <Sparkles aria-hidden="true" />
           Compose itinerary
         </Button>
@@ -45,11 +98,11 @@ export function ItineraryComposer({ brief }: { brief: Brief }) {
     <div className="flex flex-col gap-12 py-12" aria-busy={isLoading}>
       <div className="flex flex-col gap-4">
         <h2 className="font-serif text-4xl leading-tight text-balance md:text-5xl">
-          {object?.title ?? 'Composing your journey…'}
+          {currentObject?.title ?? 'Composing your journey…'}
         </h2>
-        {object?.summary && (
+        {currentObject?.summary && (
           <p className="max-w-2xl text-lg leading-relaxed text-pretty text-muted-foreground">
-            {object.summary}
+            {currentObject.summary}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -68,7 +121,7 @@ export function ItineraryComposer({ brief }: { brief: Brief }) {
               <Button
                 variant="outline"
                 className="rounded-sm"
-                onClick={() => submit(brief)}
+                onClick={compose}
               >
                 <RefreshCw aria-hidden="true" />
                 Recompose
@@ -131,17 +184,30 @@ export function ItineraryComposer({ brief }: { brief: Brief }) {
         ))}
       </ol>
 
-      {object?.insiderNotes && object.insiderNotes.length > 0 && (
+      {currentObject?.insiderNotes && currentObject.insiderNotes.length > 0 && (
         <aside className="flex flex-col gap-5 rounded-sm bg-primary p-8 text-primary-foreground md:p-10">
           <h3 className="font-serif text-3xl">From your concierge</h3>
           <ul className="grid gap-5 md:grid-cols-3">
-            {object.insiderNotes.map((note, index) => (
+            {currentObject.insiderNotes.map((note, index) => (
               <li key={index} className="border-t border-primary-foreground/20 pt-4 leading-relaxed">
                 {note}
               </li>
             ))}
           </ul>
         </aside>
+      )}
+
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          We couldn&apos;t generate your itinerary. Please try again; if the issue persists, check
+          your connection or contact support.
+        </p>
+      )}
+      {storageError && (
+        <p role="alert" className="text-sm text-destructive">
+          {storageError} The itinerary can still be viewed, but may not be available after
+          navigation.
+        </p>
       )}
     </div>
   )

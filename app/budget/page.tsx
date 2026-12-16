@@ -16,7 +16,7 @@ export default async function BudgetPage({
       <PageIntro
         eyebrow="Step three · Budget"
         title="A clear view of the investment."
-        description="An indicative estimate drawn from our partner rates across Greece and Croatia. Adjust any element and the figures update instantly."
+        description="An editable planning estimate built from your itinerary, with every assumption visible. No live supplier rates or bookings are included."
       />
       <BudgetPlanner initial={brief} />
     </main>

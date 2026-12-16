@@ -7,6 +7,7 @@ export const DESTINATIONS = [
 ] as const
 
 export const TIERS = [
+  { value: 'essential', label: 'Essential', note: 'Comfortable stays, practical transport' },
   { value: 'refined', label: 'Refined', note: 'Boutique hotels, private guides' },
   { value: 'grand', label: 'Grand', note: 'Iconic suites, crewed day yachts' },
   { value: 'ultra', label: 'Ultra', note: 'Private villas, helicopters, full crew' },
@@ -44,7 +45,7 @@ export const briefSchema = z.object({
   days: z.number().int().min(3).max(21),
   travelers: z.number().int().min(1).max(12),
   month: z.enum(MONTHS),
-  tier: z.enum(['refined', 'grand', 'ultra']),
+  tier: z.enum(['essential', 'refined', 'grand', 'ultra']),
   pace: z.enum(['slow', 'balanced', 'full']),
   styles: z.array(z.enum(STYLES)).max(STYLES.length),
   notes: z.string().max(600),

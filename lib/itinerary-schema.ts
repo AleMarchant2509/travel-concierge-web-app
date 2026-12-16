@@ -5,7 +5,7 @@ export const itinerarySchema = z.object({
   summary: z.string().describe('Two sentences describing the arc of the journey.'),
   days: z.array(
     z.object({
-      day: z.number().describe('Day number starting at 1.'),
+      day: z.number().int().min(1).describe('Day number starting at 1.'),
       location: z.string().describe('Town or island, and country.'),
       theme: z.string().describe('Short title for the day, max 6 words.'),
       morning: z.string().describe('One specific sentence.'),
@@ -16,6 +16,7 @@ export const itinerarySchema = z.object({
   ),
   insiderNotes: z
     .array(z.string())
+    .length(3)
     .describe('Three practical insider tips for this journey.'),
 })
 
