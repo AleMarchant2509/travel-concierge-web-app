@@ -271,6 +271,29 @@ select lives_ok(
   declare
     v_rows integer;
   begin
+    if has_table_privilege('authenticated', 'public.profiles', 'INSERT')
+      or has_table_privilege('authenticated', 'public.profiles', 'DELETE') then
+      raise exception 'authenticated retains direct INSERT or DELETE privileges on profiles';
+    end if;
+
+    if exists (
+      select 1
+      from (values
+        ('public.profiles'::text),
+        ('public.trips'),
+        ('public.travel_briefs'),
+        ('public.itineraries'),
+        ('public.budget_items'),
+        ('public.concierge_messages')
+      ) as app_table(table_name)
+      where has_table_privilege('authenticated', table_name, 'TRUNCATE')
+        or has_table_privilege('authenticated', table_name, 'REFERENCES')
+        or has_table_privilege('authenticated', table_name, 'TRIGGER')
+        or has_table_privilege('authenticated', table_name, 'MAINTAIN')
+    ) then
+      raise exception 'authenticated retains unintended table privileges on application tables';
+    end if;
+
     begin
       insert into public.profiles(id, email, full_name)
       values (
@@ -294,7 +317,7 @@ select lives_ok(
   end;
   $body$;
   $profile_lifecycle$,
-  'profiles cannot be created or deleted directly by authenticated users'
+  'profile lifecycle and application table privileges are least-privilege'
 );
 
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000102';

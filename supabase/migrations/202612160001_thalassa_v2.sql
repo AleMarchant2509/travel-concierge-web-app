@@ -761,7 +761,7 @@ revoke all on table
   public.itineraries,
   public.budget_items,
   public.concierge_messages
-  from anon, public;
+  from anon, authenticated, public;
 
 grant select, update on public.profiles to authenticated;
 grant select, insert, update, delete on public.trips to authenticated;
