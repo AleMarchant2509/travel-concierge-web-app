@@ -106,6 +106,12 @@ export function briefToQuery(brief: Brief) {
   return params.toString()
 }
 
+export function planningQuery(brief: Brief, tripId?: string) {
+  return tripId
+    ? new URLSearchParams({ tripId }).toString()
+    : briefToQuery(brief)
+}
+
 export function destinationLabel(destination: Destination) {
   if (destination === 'both') return 'Greece & Croatia'
   return destination === 'greece' ? 'Greece' : 'Croatia'

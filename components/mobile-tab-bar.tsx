@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { Compass, Map, MessageCircle, NotebookPen, Wallet } from 'lucide-react'
+import { Compass, Map, MessageCircle, NotebookPen, Wallet, Waypoints } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const TABS = [
@@ -11,6 +11,7 @@ const TABS = [
   { href: '/itinerary', label: 'Itinerary', icon: Map },
   { href: '/budget', label: 'Budget', icon: Wallet },
   { href: '/chat', label: 'Concierge', icon: MessageCircle },
+  { href: '/trips', label: 'My trips', icon: Waypoints },
 ]
 
 export function MobileTabBar() {
@@ -22,7 +23,7 @@ export function MobileTabBar() {
       aria-label="App"
       className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
-      <ul className="mx-auto grid max-w-md grid-cols-5">
+      <ul className="mx-auto grid max-w-lg grid-cols-6">
         {TABS.map(({ href, label, icon: Icon }) => {
           const active = pathname === href
           return (

@@ -25,7 +25,11 @@ const {
 } = require('../lib/budget.ts')
 const { defaultBrief } = require('../lib/brief.ts')
 const { budgetInsightsSchema } = require('../lib/budget-insights.ts')
-const { travelPlanKey } = require('../lib/travel-session.ts')
+const {
+  readStoredChatMessages,
+  saveStoredChatMessages,
+  travelPlanKey,
+} = require('../lib/travel-session.ts')
 
 function makeItinerary(locations) {
   return {
@@ -175,6 +179,23 @@ test('contingency recalculates from edited line items unless the user overrides 
     ...emptyBudgetEdits(),
     overrides: { [stay.id]: { unitPriceCents: stay.unitPriceCents + 10000 } },
   })
+
+  test('a manually adjusted contingency remains fixed while cloud budget lines change', () => {
+    const brief = { ...defaultBrief, destination: 'greece', days: 7, tier: 'refined' }
+    const lines = buildBudgetLines(brief, makeItinerary(sevenDayGreekLocations))
+    const contingency = lines.find((line) => line.id === 'contingency')
+    const manuallySet = lines.map((line) =>
+      line.id === 'contingency'
+        ? { ...line, unitPriceCents: 12345, manualModified: true }
+        : line,
+    )
+    const changed = manuallySet.map((line) =>
+      line.id === 'daily-meals' ? { ...line, unitPriceCents: line.unitPriceCents + 1000 } : line,
+    )
+    const recalculated = applyBudgetEdits(changed, emptyBudgetEdits())
+    assert.notEqual(contingency?.unitPriceCents, 12345)
+    assert.equal(recalculated.find((line) => line.id === 'contingency')?.unitPriceCents, 12345)
+  })
   const updatedContingency = edited.find((line) => line.id === 'contingency')
   assert.equal(
     updatedContingency?.unitPriceCents,
@@ -266,6 +287,55 @@ test('trip identity remains stable for budget edits but changes when the itinera
   assert.equal(travelPlanKey(brief), travelPlanKey(editedBudgetBrief))
   assert.notEqual(travelPlanKey(brief), travelPlanKey(differentDuration))
   assert.notEqual(travelPlanKey(brief), travelPlanKey(differentDestination))
+})
+
+test('local concierge messages persist for the matching travel brief only', () => {
+  const store = new Map()
+  const previousWindow = global.window
+  global.window = {
+    sessionStorage: {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+    },
+  }
+  try {
+    const brief = { ...defaultBrief, destination: 'greece', days: 7 }
+    const messages = [
+      { id: 'user-1', role: 'user', content: 'Plan an island crossing.' },
+      { id: 'assistant-1', role: 'assistant', content: 'Consider the ferry timetable.' },
+    ]
+    assert.equal(saveStoredChatMessages(brief, messages).ok, true)
+    assert.deepEqual(readStoredChatMessages(brief), { ok: true, value: messages })
+    assert.deepEqual(
+      readStoredChatMessages({ ...brief, days: 8 }),
+      { ok: true, value: null },
+    )
+  } finally {
+    if (previousWindow === undefined) delete global.window
+    else global.window = previousWindow
+  }
+})
+
+test('invalid saved concierge messages are reported instead of restored silently', () => {
+  const store = new Map([['thalassa:chat:v1:plan-invalid', '{"messages":[]}']])
+  const previousWindow = global.window
+  global.window = {
+    sessionStorage: {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+    },
+  }
+  try {
+    const brief = { ...defaultBrief, destination: 'greece', days: 7 }
+    const key = `thalassa:chat:v1:${travelPlanKey(brief)}`
+    store.set(key, JSON.stringify([{ id: '', role: 'system', content: '' }]))
+    const result = readStoredChatMessages(brief)
+    assert.equal(result.ok, false)
+    assert.match(result.error, /invalid/)
+  } finally {
+    if (previousWindow === undefined) delete global.window
+    else global.window = previousWindow
+  }
 })
 
 test('AI budget guidance schema rejects numeric or monetary claims', () => {

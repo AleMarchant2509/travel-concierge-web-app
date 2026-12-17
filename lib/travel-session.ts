@@ -12,6 +12,7 @@ import { itinerarySchema, type Itinerary } from './itinerary-schema'
 
 const ITINERARY_STORAGE_KEY = 'thalassa:itinerary:v1'
 const BUDGET_STORAGE_KEY = 'thalassa:budget:v1'
+const CHAT_STORAGE_KEY = 'thalassa:chat:v1:'
 
 const transportOptionSchema = z.object({
   id: z.string(),
@@ -50,10 +51,16 @@ const budgetLineOverrideSchema: z.ZodType<BudgetLineOverride> = z.object({
   selectedOptionId: z.string().optional(),
 })
 
-const budgetEditsSchema: z.ZodType<BudgetEdits> = z.object({
+export const budgetEditsSchema: z.ZodType<BudgetEdits> = z.object({
   overrides: z.record(z.string(), budgetLineOverrideSchema),
   removedItemIds: z.array(z.string()),
   customItems: z.array(budgetLineSchema),
+})
+
+const storedChatMessageSchema = z.object({
+  id: z.string().min(1).max(200),
+  role: z.enum(['user', 'assistant']),
+  content: z.string().max(12000),
 })
 
 const storedItinerarySchema = z.object({
@@ -72,6 +79,7 @@ const storedBudgetDraftSchema = z.object({
 
 export type StoredItinerary = z.infer<typeof storedItinerarySchema>
 export type StoredBudgetDraft = z.infer<typeof storedBudgetDraftSchema>
+export type StoredChatMessage = z.infer<typeof storedChatMessageSchema>
 
 export type StorageResult<T> =
   | { ok: true; value: T }
@@ -141,6 +149,23 @@ export function readStoredBudgetDraft() {
 
 export function saveStoredBudgetDraft(draft: StoredBudgetDraft) {
   return writeStored(BUDGET_STORAGE_KEY, draft, storedBudgetDraftSchema, 'Budget edits')
+}
+
+export function readStoredChatMessages(brief: Brief) {
+  return readStored(
+    `${CHAT_STORAGE_KEY}${travelPlanKey(brief)}`,
+    z.array(storedChatMessageSchema).max(200),
+    'concierge conversation',
+  )
+}
+
+export function saveStoredChatMessages(brief: Brief, messages: StoredChatMessage[]) {
+  return writeStored(
+    `${CHAT_STORAGE_KEY}${travelPlanKey(brief)}`,
+    messages,
+    z.array(storedChatMessageSchema).max(200),
+    'Concierge conversation',
+  )
 }
 
 export function isBudgetCategory(value: string): value is BudgetCategory {

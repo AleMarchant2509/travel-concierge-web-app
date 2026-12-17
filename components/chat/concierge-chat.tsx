@@ -6,6 +6,13 @@ import { ArrowUp, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import type { Brief } from '@/lib/brief'
+import type { UIMessage } from 'ai'
+import { saveConciergeMessages } from '@/app/trips/actions'
+import {
+  readStoredChatMessages,
+  saveStoredChatMessages,
+  type StoredChatMessage,
+} from '@/lib/travel-session'
 import { cn } from '@/lib/utils'
 
 const SUGGESTIONS = [
@@ -15,20 +22,103 @@ const SUGGESTIONS = [
   'How do we travel from Santorini to Hvar?',
 ]
 
-export function ConciergeChat({ brief }: { brief: Brief }) {
-  const { messages, sendMessage, status, stop, error } = useChat()
+function storedMessages(messages: UIMessage[]): StoredChatMessage[] {
+  return messages.flatMap((message) => {
+    if (message.role !== 'user' && message.role !== 'assistant') return []
+    const content = message.parts
+      .map((part) => (part.type === 'text' ? part.text : ''))
+      .join('')
+    if (!content) return []
+    return [{ id: message.id, role: message.role, content }]
+  })
+}
+
+function uiMessages(messages: StoredChatMessage[]): UIMessage[] {
+  return messages.map((message) => ({
+    id: message.id,
+    role: message.role,
+    parts: [{ type: 'text', text: message.content }],
+  }))
+}
+
+export function ConciergeChat({
+  brief,
+  tripId,
+  initialMessages = [],
+}: {
+  brief: Brief
+  tripId?: string
+  initialMessages?: UIMessage[]
+}) {
+  const { messages, setMessages, sendMessage, status, stop, error } = useChat({
+    messages: initialMessages,
+  })
   const [input, setInput] = useState('')
+  const [hydrated, setHydrated] = useState(Boolean(tripId))
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [retryToken, setRetryToken] = useState(0)
+  const [saveCycle, setSaveCycle] = useState(0)
+  const savingRef = useRef(false)
+  const lastSavedRef = useRef(JSON.stringify(storedMessages(initialMessages)))
   const endRef = useRef<HTMLDivElement>(null)
   const busy = status === 'submitted' || status === 'streaming'
+
+  useEffect(() => {
+    if (tripId) return
+    const result = readStoredChatMessages(brief)
+    if (!result.ok) {
+      setSyncError(result.error)
+      setHydrated(true)
+      return
+    }
+    const savedMessages = result.value ?? []
+    setMessages(uiMessages(savedMessages))
+    lastSavedRef.current = JSON.stringify(savedMessages)
+    setHydrated(true)
+  }, [brief, setMessages, tripId])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages])
 
+  useEffect(() => {
+    if (!hydrated || status !== 'ready' || savingRef.current) return
+    const savedMessages = storedMessages(messages)
+    const fingerprint = JSON.stringify(savedMessages)
+    if (fingerprint === lastSavedRef.current) return
+
+    savingRef.current = true
+    setSaving(true)
+    setSyncError(null)
+    const save = tripId
+      ? saveConciergeMessages(tripId, savedMessages)
+      : Promise.resolve(saveStoredChatMessages(brief, savedMessages))
+    void save
+      .then((result) => {
+        if (!result.ok) {
+          setSyncError(result.error)
+          return
+        }
+        lastSavedRef.current = fingerprint
+      })
+      .catch(() => {
+        setSyncError('The conversation could not be saved. Please try again.')
+      })
+      .finally(() => {
+        savingRef.current = false
+        setSaving(false)
+        setSaveCycle((current) => current + 1)
+      })
+  }, [brief, hydrated, messages, retryToken, saveCycle, status, tripId])
+
   const send = (text: string) => {
     const trimmed = text.trim()
     if (!trimmed || busy) return
-    sendMessage({ text: trimmed }, { body: { brief } })
+    sendMessage(
+      { text: trimmed },
+      { body: { brief, ...(tripId ? { tripId } : {}) } },
+    )
     setInput('')
   }
 
@@ -90,6 +180,22 @@ export function ConciergeChat({ brief }: { brief: Brief }) {
             Something interrupted the conversation. Please try again.
           </p>
         )}
+        {syncError && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+            <span>{syncError}</span>
+            <button
+              type="button"
+              className="underline underline-offset-4"
+              onClick={() => {
+                lastSavedRef.current = ''
+                setRetryToken((current) => current + 1)
+              }}
+            >
+              Retry save
+            </button>
+          </div>
+        )}
+        {saving && <p className="text-xs text-muted-foreground">Saving conversation…</p>}
         <div ref={endRef} />
       </div>
 

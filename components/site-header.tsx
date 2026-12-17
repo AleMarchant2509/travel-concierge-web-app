@@ -9,9 +9,10 @@ const NAV = [
   { href: '/itinerary', label: 'Itinerary' },
   { href: '/budget', label: 'Budget' },
   { href: '/chat', label: 'Concierge' },
+  { href: '/trips', label: 'My trips' },
 ]
 
-export function SiteHeader() {
+export function SiteHeader({ isAuthenticated }: { isAuthenticated: boolean }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const query = searchParams.toString()
@@ -40,7 +41,7 @@ export function SiteHeader() {
         </Link>
         <nav aria-label="Primary" className="hidden md:block">
           <ul className="flex items-center gap-1 whitespace-nowrap text-sm">
-            {NAV.map((item) => {
+            {[...NAV, { href: isAuthenticated ? '/account' : '/login', label: isAuthenticated ? 'Account' : 'Sign in' }].map((item) => {
               const active = pathname === item.href
               return (
                 <li key={item.href}>
@@ -62,6 +63,12 @@ export function SiteHeader() {
             })}
           </ul>
         </nav>
+        <Link
+          href={query ? `${isAuthenticated ? '/account' : '/login'}?${query}` : isAuthenticated ? '/account' : '/login'}
+          className="ml-3 text-xs text-muted-foreground underline-offset-4 hover:underline md:hidden"
+        >
+          {isAuthenticated ? 'Account' : 'Sign in'}
+        </Link>
       </div>
     </header>
   )

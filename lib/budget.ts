@@ -121,6 +121,7 @@ export type BudgetLine = {
   removable: boolean
   transportOptions?: TransportOption[]
   selectedOptionId?: string
+  manualModified?: boolean
 }
 
 export type BudgetLineOverride = Partial<
@@ -641,7 +642,11 @@ export function applyBudgetEdits(lines: BudgetLine[], edits: BudgetEdits) {
   const customItems = edits.customItems.filter((line) => !removed.has(line.id))
   const result = [...editedLines, ...customItems]
   const contingency = result.find((line) => line.id === 'contingency')
-  if (contingency && edits.overrides.contingency?.unitPriceCents === undefined) {
+  if (
+    contingency &&
+    !contingency.manualModified &&
+    edits.overrides.contingency?.unitPriceCents === undefined
+  ) {
     const eligibleCents = result
       .filter((line) => line.id !== 'contingency')
       .reduce((total, line) => total + getLineSubtotalCents(line), 0)

@@ -5,6 +5,7 @@ import { Suspense } from 'react'
 import { SiteHeader } from '@/components/site-header'
 import { SiteFooter } from '@/components/site-footer'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
+import { getCurrentUser } from '@/lib/supabase/server'
 import './globals.css'
 
 const cormorant = Cormorant_Garamond({
@@ -50,16 +51,17 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  const { user } = await getCurrentUser()
   return (
     <html lang="en" className={`${cormorant.variable} ${manrope.variable} bg-background`}>
       <body className="flex min-h-dvh flex-col font-sans antialiased">
         <Suspense fallback={<div className="h-16 border-b" />}>
-          <SiteHeader />
+          <SiteHeader isAuthenticated={Boolean(user)} />
         </Suspense>
         <div className="flex flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           {children}

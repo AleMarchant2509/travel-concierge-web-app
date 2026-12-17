@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { ArrowRight, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
@@ -9,7 +9,7 @@ import { Slider } from '@/components/ui/slider'
 import { ChoiceCards, ChipGroup } from '@/components/brief/choice-controls'
 import {
   type Brief,
-  briefToQuery,
+  planningQuery,
   DESTINATIONS,
   MONTHS,
   TIERS,
@@ -31,6 +31,8 @@ import {
   type BudgetLineOverride,
 } from '@/lib/budget'
 import { budgetInsightsSchema, type BudgetInsights } from '@/lib/budget-insights'
+import { saveTripBudget, saveTripBrief } from '@/app/trips/actions'
+import type { Itinerary } from '@/lib/itinerary-schema'
 import {
   readStoredBudgetDraft,
   readStoredItinerary,
@@ -226,25 +228,107 @@ function BudgetLineEditor({
   )
 }
 
-export function BudgetPlanner({ initial }: { initial: Brief }) {
+export function BudgetPlanner({
+  initial,
+  tripId,
+  initialItinerary,
+  initialItineraryId,
+  initialBudgetLines,
+  budgetRevision: initialBudgetRevision = 0,
+  briefRevision: initialBriefRevision = 1,
+  budgetSourceItineraryId,
+  hasStoredBudget = false,
+}: {
+  initial: Brief
+  tripId?: string
+  initialItinerary?: Itinerary | null
+  initialItineraryId?: string | null
+  initialBudgetLines?: BudgetLine[]
+  budgetRevision?: number
+  briefRevision?: number
+  budgetSourceItineraryId?: string | null
+  hasStoredBudget?: boolean
+}) {
   const [brief, setBrief] = useState<Brief>(initial)
-  const [itineraryRecord, setItineraryRecord] = useState<StoredItinerary | null>(null)
+  const [itineraryRecord, setItineraryRecord] = useState<StoredItinerary | null>(() =>
+    initialItinerary
+      ? {
+          id: initialItineraryId ?? 'saved-trip-itinerary',
+          tripKey: travelPlanKey(initial),
+          brief: initial,
+          itinerary: initialItinerary,
+          savedAt: new Date().toISOString(),
+        }
+      : null,
+  )
   const [edits, setEdits] = useState<BudgetEdits>(emptyBudgetEdits)
-  const [sourceItineraryId, setSourceItineraryId] = useState<string | null>(null)
-  const [needsReconciliation, setNeedsReconciliation] = useState(false)
+  const [cloudLines, setCloudLines] = useState<BudgetLine[] | null>(() =>
+    tripId ? initialBudgetLines ?? [] : null,
+  )
+  const [sourceItineraryId, setSourceItineraryId] = useState<string | null>(() =>
+    tripId
+      ? hasStoredBudget
+        ? budgetSourceItineraryId ?? null
+        : initialItineraryId ?? null
+      : null,
+  )
+  const [budgetRevision, setBudgetRevision] = useState(initialBudgetRevision)
+  const [needsReconciliation, setNeedsReconciliation] = useState(
+    Boolean(
+      tripId &&
+        hasStoredBudget &&
+        budgetSourceItineraryId !== (initialItineraryId ?? null),
+    ),
+  )
   const [storageError, setStorageError] = useState<string | null>(null)
+  const [cloudSaveError, setCloudSaveError] = useState<string | null>(null)
+  const [cloudSaveState, setCloudSaveState] = useState<'saved' | 'saving' | 'unsaved'>(
+    hasStoredBudget ? 'saved' : 'unsaved',
+  )
+  const [budgetConflict, setBudgetConflict] = useState(false)
+  const [briefSaveError, setBriefSaveError] = useState<string | null>(null)
+  const [briefSaveState, setBriefSaveState] = useState<'saved' | 'saving' | 'unsaved'>('saved')
+  const [briefConflict, setBriefConflict] = useState(false)
+  const [briefRetryToken, setBriefRetryToken] = useState(0)
   const [insights, setInsights] = useState<BudgetInsights | null>(null)
   const [insightsLoading, setInsightsLoading] = useState(false)
   const [insightsError, setInsightsError] = useState<string | null>(null)
   const [hydrated, setHydrated] = useState(false)
   const planKey = travelPlanKey(brief)
   const previousPlanKey = useRef(planKey)
+  const lastSavedBudgetRef = useRef<string | null>(tripId && hasStoredBudget
+    ? JSON.stringify({
+        itineraryId: budgetSourceItineraryId ?? null,
+        lines: initialBudgetLines ?? [],
+      })
+    : null)
+  const lastSavedBriefRef = useRef(tripId ? JSON.stringify(initial) : null)
+  const briefRevisionRef = useRef(initialBriefRevision)
+  const briefSaveQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const latestBriefRef = useRef(brief)
+  latestBriefRef.current = brief
+  const router = useRouter()
   const currentItinerary =
     itineraryRecord?.tripKey === planKey ? itineraryRecord : null
   const currentItineraryData = currentItinerary?.itinerary ?? null
-  const query = briefToQuery(brief)
+  const query = planningQuery(brief, tripId)
 
   useEffect(() => {
+    if (tripId) {
+      setItineraryRecord(
+        initialItinerary
+          ? {
+              id: initialItineraryId ?? 'saved-trip-itinerary',
+              tripKey: travelPlanKey(initial),
+              brief: initial,
+              itinerary: initialItinerary,
+              savedAt: new Date().toISOString(),
+            }
+          : null,
+      )
+      setHydrated(true)
+      return
+    }
     const itineraryResult = readStoredItinerary()
     const draftResult = readStoredBudgetDraft()
     const currentKey = travelPlanKey(initial)
@@ -271,10 +355,10 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
       setNeedsReconciliation(false)
     }
     setHydrated(true)
-  }, [initial])
+  }, [initial, initialItinerary, initialItineraryId, tripId])
 
   useEffect(() => {
-    if (!hydrated || previousPlanKey.current === planKey) return
+    if (tripId || !hydrated || previousPlanKey.current === planKey) return
     previousPlanKey.current = planKey
 
     const result = readStoredItinerary()
@@ -291,10 +375,10 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
       setSourceItineraryId(matching?.id ?? null)
       setNeedsReconciliation(false)
     }
-  }, [edits, hydrated, planKey, sourceItineraryId])
+  }, [edits, hydrated, planKey, sourceItineraryId, tripId])
 
   useEffect(() => {
-    if (!hydrated || needsReconciliation) return
+    if (tripId || !hydrated || needsReconciliation) return
     const result = saveStoredBudgetDraft({
       tripKey: planKey,
       sourceItineraryId,
@@ -302,16 +386,139 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
     })
     if (!result.ok) setStorageError(result.error)
     else setStorageError(null)
-  }, [edits, hydrated, needsReconciliation, planKey, sourceItineraryId])
+  }, [edits, hydrated, needsReconciliation, planKey, sourceItineraryId, tripId])
 
-  const updateBrief = <K extends keyof Brief>(key: K, value: Brief[K]) =>
+  useEffect(() => {
+    if (!tripId || !cloudLines || needsReconciliation) return
+    const snapshot = JSON.stringify({
+      itineraryId: currentItinerary?.id ?? null,
+      lines: cloudLines,
+    })
+    if (lastSavedBudgetRef.current === snapshot) {
+      setCloudSaveState('saved')
+      setCloudSaveError(null)
+      setBudgetConflict(false)
+      return
+    }
+    const timeout = window.setTimeout(() => {
+      setCloudSaveState('saving')
+      setCloudSaveError(null)
+      setBudgetConflict(false)
+      void saveTripBudget({
+        tripId,
+        expectedRevision: budgetRevision,
+        itineraryId: currentItinerary?.id ?? null,
+        lines: cloudLines,
+      })
+        .then((result) => {
+          if (!result.ok) {
+            setCloudSaveState('unsaved')
+            setCloudSaveError(result.error)
+            setBudgetConflict(Boolean(result.conflict))
+            return
+          }
+          lastSavedBudgetRef.current = snapshot
+          setBudgetRevision(result.value.revision)
+          setCloudSaveState('saved')
+        })
+        .catch(() => {
+          setCloudSaveState('unsaved')
+          setCloudSaveError('The budget could not be saved. Your current browser copy is still available.')
+        })
+    }, 500)
+    return () => window.clearTimeout(timeout)
+  }, [budgetRevision, cloudLines, currentItinerary?.id, needsReconciliation, tripId])
+
+  const serializedBrief = JSON.stringify(brief)
+  useEffect(() => {
+    if (!tripId) return
+    if (lastSavedBriefRef.current === serializedBrief) {
+      setBriefSaveState('saved')
+      setBriefSaveError(null)
+      return
+    }
+    const timeout = window.setTimeout(() => {
+      setBriefSaveError(null)
+      const save = async () => {
+        setBriefSaveState('saving')
+        try {
+          const result = await saveTripBrief(
+            tripId,
+            brief,
+            undefined,
+            briefRevisionRef.current,
+          )
+          if (!result.ok) {
+            setBriefSaveError(result.error)
+            setBriefSaveState('unsaved')
+            setBriefConflict(Boolean(result.conflict))
+            return
+          }
+          briefRevisionRef.current = result.value.revision
+          lastSavedBriefRef.current = serializedBrief
+          setBriefConflict(false)
+          setBriefSaveState(
+            JSON.stringify(latestBriefRef.current) === serializedBrief
+              ? 'saved'
+              : 'unsaved',
+          )
+        } catch {
+          setBriefSaveError('The updated travel brief could not be saved.')
+          setBriefSaveState('unsaved')
+        }
+      }
+      const request = briefSaveQueueRef.current.then(save, save)
+      briefSaveQueueRef.current = request.then(() => undefined, () => undefined)
+    }, 500)
+    return () => window.clearTimeout(timeout)
+  }, [brief, briefRetryToken, serializedBrief, tripId])
+
+  const updateCloudBudget = (
+    update: (previous: BudgetLine[] | null) => BudgetLine[] | null,
+  ) => {
+    setCloudSaveState('unsaved')
+    setCloudLines(update)
+  }
+
+  const updateBrief = <K extends keyof Brief>(key: K, value: Brief[K]) => {
     setBrief((previous) => ({ ...previous, [key]: value }))
+    if (!tripId) return
+    setBriefSaveState('unsaved')
+    if (key === 'travelers' && typeof value === 'number') {
+      updateCloudBudget((previous) =>
+        previous
+          ? applyBudgetEdits(
+              previous.map((line) => ({
+                ...line,
+                partySize:
+                  line.partyLabel === 'travelers'
+                    ? value
+                    : line.category === 'accommodation' && line.partyLabel === 'rooms'
+                      ? Math.ceil(value / 2)
+                      : line.partySize,
+                transportOptions: line.transportOptions?.map((option) => ({
+                  ...option,
+                  partySize: option.partyLabel === 'travelers' ? value : option.partySize,
+                })),
+              })),
+              emptyBudgetEdits(),
+            )
+          : null,
+      )
+    }
+    if (key === 'tier' || key === 'destination' || key === 'days') {
+      setNeedsReconciliation(true)
+    }
+  }
 
   const baseLines = useMemo(
     () => buildBudgetLines(brief, currentItineraryData),
     [brief, currentItineraryData],
   )
-  const lines = useMemo(() => applyBudgetEdits(baseLines, edits), [baseLines, edits])
+  const lines = useMemo(
+    () => (tripId ? cloudLines ?? [] : applyBudgetEdits(baseLines, edits)),
+    [baseLines, cloudLines, edits, tripId],
+  )
   const days = currentItineraryData?.days.length ?? brief.days
   const estimate = useMemo(
     () => summarizeBudget(lines, brief.travelers, days),
@@ -326,6 +533,28 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
   )
 
   const updateLine = (line: BudgetLine, patch: LinePatch) => {
+    if (tripId) {
+      updateCloudBudget((previous) =>
+        previous
+          ? applyBudgetEdits(
+              previous.map((item) => {
+                if (item.id !== line.id) return item
+                const override = { ...patch }
+                if (patch.selectedOptionId !== undefined) delete override.unitPriceCents
+                const updated =
+                  applyBudgetEdits([item], {
+                    overrides: { [item.id]: override },
+                    removedItemIds: [],
+                    customItems: [],
+                  })[0] ?? item
+                return { ...updated, manualModified: true }
+              }),
+              emptyBudgetEdits(),
+            )
+          : null,
+      )
+      return
+    }
     if (line.id.startsWith('custom-')) {
       setEdits((previous) => ({
         ...previous,
@@ -346,6 +575,21 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
   }
 
   const changeCustomCategory = (line: BudgetLine, category: BudgetCategory) => {
+    if (tripId) {
+      updateCloudBudget((previous) =>
+        previous
+          ? applyBudgetEdits(
+              previous.map((item) =>
+                item.id === line.id
+                  ? { ...item, category, manualModified: true }
+                  : item,
+              ),
+              emptyBudgetEdits(),
+            )
+          : null,
+      )
+      return
+    }
     setEdits((previous) => ({
       ...previous,
       customItems: previous.customItems.map((item) =>
@@ -355,6 +599,17 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
   }
 
   const removeLine = (line: BudgetLine) => {
+    if (tripId) {
+      updateCloudBudget((previous) =>
+        previous
+          ? applyBudgetEdits(
+              previous.filter((item) => item.id !== line.id),
+              emptyBudgetEdits(),
+            )
+          : null,
+      )
+      return
+    }
     if (line.id.startsWith('custom-')) {
       setEdits((previous) => ({
         ...previous,
@@ -372,28 +627,35 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
 
   const addCustomExpense = () => {
     const id = `custom-${crypto.randomUUID()}`
+    const newItem: BudgetLine = {
+      id,
+      category: 'other',
+      description: 'Additional expense',
+      destination: null,
+      day: null,
+      quantity: 1,
+      unitLabel: 'item',
+      partySize: 1,
+      partyLabel: 'trip',
+      unitPriceCents: 0,
+      currency: 'EUR',
+      source: 'Traveler-entered planning value; no supplier quote.',
+      status: 'estimated',
+      optional: true,
+      removable: true,
+    }
+    if (tripId) {
+      updateCloudBudget((previous) =>
+        applyBudgetEdits(
+          [...(previous ?? []), { ...newItem, manualModified: true }],
+          emptyBudgetEdits(),
+        ),
+      )
+      return
+    }
     setEdits((previous) => ({
       ...previous,
-      customItems: [
-        ...previous.customItems,
-        {
-          id,
-          category: 'other',
-          description: 'Additional expense',
-          destination: null,
-          day: null,
-          quantity: 1,
-          unitLabel: 'item',
-          partySize: 1,
-          partyLabel: 'trip',
-          unitPriceCents: 0,
-          currency: 'EUR',
-          source: 'Traveler-entered planning value; no supplier quote.',
-          status: 'estimated',
-          optional: true,
-          removable: true,
-        },
-      ],
+      customItems: [...previous.customItems, newItem],
     }))
   }
 
@@ -433,10 +695,17 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
 
   const keepEdits = () => {
     setSourceItineraryId(currentItinerary?.id ?? null)
+    if (tripId) setCloudSaveState('unsaved')
     setNeedsReconciliation(false)
   }
 
   const recalculate = () => {
+    if (tripId) {
+      updateCloudBudget(() => buildBudgetLines(brief, currentItineraryData))
+      setSourceItineraryId(currentItinerary?.id ?? null)
+      setNeedsReconciliation(false)
+      return
+    }
     setEdits(emptyBudgetEdits())
     setSourceItineraryId(currentItinerary?.id ?? null)
     setNeedsReconciliation(false)
@@ -463,17 +732,17 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
         >
           <div className="flex flex-col gap-1">
             <h2 id="reconcile-heading" className="font-serif text-2xl">
-              Your itinerary has changed
+              Your trip assumptions have changed
             </h2>
             <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              Keep your matching line edits and custom expenses, or clear them and rebuild the
-              estimate from the current itinerary. Edits for removed lines will no longer affect
-              the total.
+              Keep the current line edits and custom expenses, or rebuild the estimate from the
+              current trip details and service level. Recalculation replaces the current line
+              amounts; choose carefully if you have edited prices.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={keepEdits}>
-              Keep my edits
+              Keep current amounts
             </Button>
             <Button type="button" onClick={recalculate}>
               Recalculate
@@ -487,6 +756,25 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
           <h2 id="adjust-heading" className="font-serif text-3xl">
             Adjust the journey
           </h2>
+          {briefSaveError && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+              <span>{briefSaveError}</span>
+              {briefConflict ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => router.refresh()}>
+                  Load latest brief
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setBriefRetryToken((current) => current + 1)}
+                >
+                  Retry save
+                </Button>
+              )}
+            </div>
+          )}
 
           {currentItineraryData ? (
             <div className="flex flex-col gap-2 border-t pt-6">
@@ -611,6 +899,34 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
               {brief.travelers} traveler{brief.travelers === 1 ? '' : 's'} · {days} days ·{' '}
               {Math.max(days - 1, 0)} estimated nights
             </p>
+            {tripId && (
+              <p className="text-xs text-muted-foreground" role="status">
+                {cloudSaveState === 'saving'
+                  ? 'Saving changes to this trip…'
+                  : cloudSaveState === 'saved'
+                    ? 'Changes saved to this trip'
+                    : 'Changes not yet saved'}
+              </p>
+            )}
+            {cloudSaveError && (
+              <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+                <span>{cloudSaveError}</span>
+                {budgetConflict ? (
+                  <Button type="button" variant="outline" size="sm" onClick={() => router.refresh()}>
+                    Load latest budget
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => updateCloudBudget((previous) => previous ? [...previous] : [])}
+                  >
+                    Retry save
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           <ul className="flex flex-col gap-4 border-t pt-5">
@@ -662,24 +978,26 @@ export function BudgetPlanner({ initial }: { initial: Brief }) {
             All figures are configurable planning assumptions in EUR, not live supplier prices,
             negotiated partner rates, quotes or confirmed bookings. Availability and actual prices
             must be confirmed. Concierge service is not included unless you add it as an expense.
-            Edits remain in this browser tab&apos;s session storage; they are not synced to an account
-            or another device and may be cleared when the tab closes.
+            {tripId
+              ? ' Your edits are saved with this trip and protected by account-level access controls.'
+              : ' Edits remain in this browser tab’s session storage; they are not synced to an account or another device and may be cleared when the tab closes.'}
           </p>
-
           <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row">
             <Button
+              type="button"
               className="h-11 rounded-sm px-5"
-              render={<Link href={`/itinerary?${query}`} />}
-              nativeButton={false}
+              disabled={Boolean(tripId && (cloudSaveState !== 'saved' || briefSaveState !== 'saved'))}
+              onClick={() => router.push(`/itinerary?${query}`)}
             >
               {currentItineraryData ? 'See the itinerary' : 'Compose itinerary'}
               <ArrowRight aria-hidden="true" />
             </Button>
             <Button
+              type="button"
               variant="outline"
               className="h-11 rounded-sm px-5"
-              render={<Link href={`/chat?${query}`} />}
-              nativeButton={false}
+              disabled={Boolean(tripId && (cloudSaveState !== 'saved' || briefSaveState !== 'saved'))}
+              onClick={() => router.push(`/chat?${query}`)}
             >
               Discuss with concierge
             </Button>
