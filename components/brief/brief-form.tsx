@@ -6,9 +6,10 @@ import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Textarea } from '@/components/ui/textarea'
+import { saveTripBrief } from '@/app/trips/actions'
 import {
   type Brief,
-  briefToQuery,
+  planningQuery,
   DESTINATIONS,
   MONTHS,
   PACES,
@@ -21,14 +22,26 @@ function sliderValue(value: number | readonly number[]) {
   return Array.isArray(value) ? value[0] : (value as number)
 }
 
-export function BriefForm({ initial }: { initial: Brief }) {
+export function BriefForm({
+  initial,
+  tripId,
+  initialRevision = 1,
+}: {
+  initial: Brief
+  tripId?: string
+  initialRevision?: number
+}) {
   const router = useRouter()
   const [brief, setBrief] = useState<Brief>(initial)
+  const [briefRevision, setBriefRevision] = useState(initialRevision)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveConflict, setSaveConflict] = useState(false)
   const update = <K extends keyof Brief>(key: K, value: Brief[K]) =>
-    setBrief((prev) => ({ ...prev, [key]: value }))
+    saving ? undefined : setBrief((prev) => ({ ...prev, [key]: value }))
 
   const toggleStyle = (style: string) =>
-    setBrief((prev) => {
+    saving ? undefined : setBrief((prev) => {
       const value = style as Brief['styles'][number]
       return {
         ...prev,
@@ -38,15 +51,37 @@ export function BriefForm({ initial }: { initial: Brief }) {
       }
     })
 
-  const go = (path: string) => router.push(`${path}?${briefToQuery(brief)}`)
+  const go = async (path: string) => {
+    setSaveError(null)
+    setSaveConflict(false)
+    if (tripId) {
+      setSaving(true)
+      try {
+        const result = await saveTripBrief(tripId, brief, undefined, briefRevision)
+        if (!result.ok) {
+          setSaving(false)
+          setSaveError(result.error)
+          setSaveConflict(Boolean(result.conflict))
+          return
+        }
+        setBriefRevision(result.value.revision)
+      } catch {
+        setSaving(false)
+        setSaveError('The travel brief could not be saved. Please try again.')
+        return
+      }
+    }
+    router.push(`${path}?${planningQuery(brief, tripId)}`)
+  }
 
   return (
     <form
       className="flex flex-col"
       onSubmit={(event) => {
         event.preventDefault()
-        go('/itinerary')
+        void go('/itinerary')
       }}
+      aria-busy={saving}
     >
       <Field legend="Where" hint="One coastline, or both in a single crossing.">
         <ChoiceCards
@@ -153,15 +188,26 @@ export function BriefForm({ initial }: { initial: Brief }) {
           variant="outline"
           size="lg"
           className="h-12 rounded-sm px-6"
-          onClick={() => go('/budget')}
+          onClick={() => void go('/budget')}
+          disabled={saving}
         >
           Estimate budget
         </Button>
-        <Button type="submit" size="lg" className="h-12 rounded-sm px-6">
+        <Button type="submit" size="lg" className="h-12 rounded-sm px-6" disabled={saving}>
           Compose my itinerary
           <ArrowRight aria-hidden="true" />
         </Button>
       </div>
+      {saveError && (
+        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm text-destructive">
+          <span>{saveError}</span>
+          {saveConflict && (
+            <Button type="button" variant="outline" size="sm" onClick={() => router.refresh()}>
+              Load latest brief
+            </Button>
+          )}
+        </div>
+      )}
     </form>
   )
 }

@@ -1,9 +1,17 @@
 import Link from 'next/link'
 import { PencilLine } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { type Brief, briefToQuery, destinationLabel, TIERS } from '@/lib/brief'
+import { type Brief, planningQuery, destinationLabel, TIERS } from '@/lib/brief'
 
-export function BriefSummary({ brief, isDefault }: { brief: Brief; isDefault: boolean }) {
+export function BriefSummary({
+  brief,
+  isDefault,
+  tripId,
+}: {
+  brief: Brief
+  isDefault: boolean
+  tripId?: string
+}) {
   const tier = TIERS.find((t) => t.value === brief.tier)?.label
   const items = [
     destinationLabel(brief.destination),
@@ -20,7 +28,7 @@ export function BriefSummary({ brief, isDefault }: { brief: Brief; isDefault: bo
           {isDefault ? 'Sample brief' : 'Your brief'}
         </p>
         <Link
-          href={`/brief?${briefToQuery(brief)}`}
+          href={`/brief?${planningQuery(brief, tripId)}`}
           className="inline-flex items-center gap-1.5 text-sm text-brass underline-offset-4 hover:underline"
         >
           <PencilLine className="size-4" aria-hidden="true" />
