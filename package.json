@@ -6,14 +6,17 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:budget": "node --test tests/budget.test.cjs"
   },
   "dependencies": {
-    "@ai-sdk/openai": "4.0.134",
-    "@ai-sdk/react": "4.0.201",
+    "@ai-sdk/openai": "^4.0.134",
+    "@ai-sdk/react": "^4.0.197",
     "@base-ui/react": "^1.5.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.1",
     "@vercel/analytics": "1.6.1",
-    "ai": "7.1.5",
+    "ai": "^7.1.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
